@@ -1,0 +1,25 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "wishlist",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-06-01",
+  "assets": {
+    // Static React build. Only /api/* runs the Worker; everything else is served
+    // straight from the asset store (free, unmetered).
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "wishlist",
+      // Replace with the id printed by `npx wrangler d1 create wishlist`
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+  // Daily: re-fetch product metadata for links not enriched in the last 7 days.
+  "triggers": { "crons": ["0 6 * * *"] },
+  "observability": { "enabled": true }
+  // Secrets (set with `wrangler secret put`, never committed): ADMIN_CODE, PURCHASE_CODE
+}

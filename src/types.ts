@@ -1,5 +1,7 @@
-export type Category = 'tech' | 'home' | 'games' | 'clothing' | 'books' | 'fitness' | 'other';
-export type Priority = 'high' | 'medium' | 'low';
+import type { CATEGORIES, PRIORITIES } from '../shared/constants';
+
+export type Category = (typeof CATEGORIES)[number];
+export type Priority = (typeof PRIORITIES)[number];
 
 export interface GiftLink {
   id: number;

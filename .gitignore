@@ -22,3 +22,9 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Cloudflare / wrangler
+.wrangler
+.dev.vars
+.env
+worker-configuration.d.ts
