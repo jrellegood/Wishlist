@@ -1,20 +1,11 @@
 import type { Context, MiddlewareHandler } from 'hono';
+import { timingSafeEqual } from 'hono/utils/buffer';
 import type { Env } from './env';
 
 const MAX_FAILURES = 10;
 const WINDOW_MS = 15 * 60 * 1000;
 
 export type Scope = 'admin' | 'purchase';
-
-/** Constant-time string comparison (hashes first so length doesn't leak). */
-async function safeEqual(a: string, b: string): Promise<boolean> {
-  const enc = new TextEncoder();
-  const [ha, hb] = await Promise.all([
-    crypto.subtle.digest('SHA-256', enc.encode(a)),
-    crypto.subtle.digest('SHA-256', enc.encode(b)),
-  ]);
-  return crypto.subtle.timingSafeEqual(ha, hb);
-}
 
 export async function isThrottled(db: D1Database, scope: Scope, actor: string, now = Date.now()) {
   const row = await db
@@ -50,7 +41,7 @@ export async function checkCode(
   // Independent, so run together: the CPU-only compare costs nothing next to the D1 round trip.
   const [throttled, valid] = await Promise.all([
     isThrottled(c.env.DB, scope, actor),
-    expected && submitted ? safeEqual(submitted, expected) : false,
+    expected && submitted ? timingSafeEqual(submitted, expected) : false,
   ]);
   if (throttled) return c.json({ error: 'Too many attempts. Try again later.' }, 429);
   if (!valid) {
