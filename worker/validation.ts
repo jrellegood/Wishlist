@@ -1,18 +1,17 @@
 import { z } from 'zod';
 import { CATEGORIES, PRIORITIES } from '../shared/constants';
 
-const httpUrl = z
-  .string()
-  .trim()
-  .max(2048)
-  .refine(v => {
-    try {
-      const u = new URL(v);
-      return u.protocol === 'http:' || u.protocol === 'https:';
-    } catch {
-      return false;
-    }
-  }, 'Must be a valid http(s) URL');
+/** The single definition of an acceptable link: an absolute http(s) URL. Also used by the enricher. */
+export function isHttpUrl(value: string): boolean {
+  try {
+    const { protocol } = new URL(value);
+    return protocol === 'http:' || protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+const httpUrl = z.string().trim().max(2048).refine(isHttpUrl, 'Must be a valid http(s) URL');
 
 const optionalText = (max: number) =>
   z

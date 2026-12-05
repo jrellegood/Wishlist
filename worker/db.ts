@@ -47,6 +47,19 @@ export function shapeGift(gift: GiftRow, links: LinkRow[]) {
 const GIFT_COLS = 'id, title, description, category, priority, price_range, purchased, purchased_at';
 const LINK_COLS = 'id, gift_id, url, store, og_title, og_image, og_price, og_brand, enriched_at';
 
+/** Statements that read one gift and its links; run in a batch, then pass the results to `gotGift`. */
+export function giftStatements(db: D1Database, id: string) {
+  return [
+    db.prepare(`SELECT ${GIFT_COLS} FROM gifts WHERE id = ?1`).bind(id),
+    db.prepare(`SELECT ${LINK_COLS} FROM gift_links WHERE gift_id = ?1 ORDER BY id`).bind(id),
+  ];
+}
+
+export function gotGift([gift, links]: D1Result<unknown>[]) {
+  const row = gift?.results[0] as GiftRow | undefined;
+  return row ? shapeGift(row, (links?.results ?? []) as LinkRow[]) : null;
+}
+
 /** Two queries total (not N+1): all gifts, then all their links. */
 export async function listGifts(db: D1Database) {
   const [gifts, links] = await db.batch<GiftRow | LinkRow>([
@@ -60,14 +73,4 @@ export async function listGifts(db: D1Database) {
     byGift.set(l.gift_id, arr);
   }
   return ((gifts?.results ?? []) as GiftRow[]).map(g => shapeGift(g, byGift.get(g.id) ?? []));
-}
-
-export async function getGift(db: D1Database, id: string) {
-  const gift = await db.prepare(`SELECT ${GIFT_COLS} FROM gifts WHERE id = ?1`).bind(id).first<GiftRow>();
-  if (!gift) return null;
-  const { results } = await db
-    .prepare(`SELECT ${LINK_COLS} FROM gift_links WHERE gift_id = ?1 ORDER BY id`)
-    .bind(id)
-    .all<LinkRow>();
-  return shapeGift(gift, results);
 }

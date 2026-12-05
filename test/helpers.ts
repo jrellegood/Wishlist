@@ -33,8 +33,8 @@ export function client(enrich: Enricher = okEnricher, bindings = env, ip = '1.1.
   };
 }
 
-export async function seedGift(id = 'gift-1', extra: Partial<{ purchased: number }> = {}) {
+export async function seedGift(id = 'gift-1', purchased = 0) {
   await env.DB.prepare('INSERT INTO gifts (id, title, purchased) VALUES (?1, ?2, ?3)')
-    .bind(id, `Gift ${id}`, extra.purchased ?? 0)
+    .bind(id, `Gift ${id}`, purchased)
     .run();
 }

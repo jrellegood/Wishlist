@@ -7,17 +7,13 @@ const WINDOW_MS = 15 * 60 * 1000;
 export type Scope = 'admin' | 'purchase';
 
 /** Constant-time string comparison (hashes first so length doesn't leak). */
-export async function safeEqual(a: string, b: string): Promise<boolean> {
+async function safeEqual(a: string, b: string): Promise<boolean> {
   const enc = new TextEncoder();
   const [ha, hb] = await Promise.all([
     crypto.subtle.digest('SHA-256', enc.encode(a)),
     crypto.subtle.digest('SHA-256', enc.encode(b)),
   ]);
   return crypto.subtle.timingSafeEqual(ha, hb);
-}
-
-export function clientIp(c: Context): string {
-  return c.req.header('cf-connecting-ip') ?? 'unknown';
 }
 
 export async function isThrottled(db: D1Database, scope: Scope, actor: string, now = Date.now()) {
@@ -40,30 +36,34 @@ export async function pruneFailures(db: D1Database, now = Date.now()) {
 }
 
 /**
- * Checks `submitted` against `expected`, with per-IP throttling of failures.
- * Fails closed when the secret is not configured.
- * Returns 'ok' | 'invalid' | 'throttled'.
+ * Checks `submitted` against `expected`, with per-IP throttling of failures. Fails closed when the
+ * secret is not configured. Returns a ready 401/429 response to send, or null when the code is valid.
  */
 export async function checkCode(
   c: Context<{ Bindings: Env }>,
   scope: Scope,
   submitted: string,
   expected: string | undefined,
-): Promise<'ok' | 'invalid' | 'throttled'> {
-  const actor = clientIp(c);
-  if (await isThrottled(c.env.DB, scope, actor)) return 'throttled';
-  if (!expected || !submitted || !(await safeEqual(submitted, expected))) {
+  invalidMessage = 'Unauthorized',
+): Promise<Response | null> {
+  const actor = c.req.header('cf-connecting-ip') ?? 'unknown';
+  // Independent, so run together: the CPU-only compare costs nothing next to the D1 round trip.
+  const [throttled, valid] = await Promise.all([
+    isThrottled(c.env.DB, scope, actor),
+    expected && submitted ? safeEqual(submitted, expected) : false,
+  ]);
+  if (throttled) return c.json({ error: 'Too many attempts. Try again later.' }, 429);
+  if (!valid) {
     await recordFailure(c.env.DB, scope, actor);
-    return 'invalid';
+    return c.json({ error: invalidMessage }, 401);
   }
-  return 'ok';
+  return null;
 }
 
 export const requireAdmin: MiddlewareHandler<{ Bindings: Env }> = async (c, next) => {
   const header = c.req.header('authorization') ?? '';
   const submitted = header.startsWith('Bearer ') ? header.slice(7) : '';
-  const result = await checkCode(c, 'admin', submitted, c.env.ADMIN_CODE);
-  if (result === 'throttled') return c.json({ error: 'Too many attempts. Try again later.' }, 429);
-  if (result === 'invalid') return c.json({ error: 'Unauthorized' }, 401);
+  const denied = await checkCode(c, 'admin', submitted, c.env.ADMIN_CODE);
+  if (denied) return denied;
   await next();
 };

@@ -1,9 +1,14 @@
+import { isHttpUrl } from './validation';
+
 export interface OgData {
   ogTitle: string | null;
   ogImage: string | null;
   ogPrice: string | null;
   ogBrand: string | null;
 }
+
+/** OG fields as bind parameters, in column order (title, image, price, brand); all null when enrichment failed. */
+export const ogBinds = (d: OgData | null) => [d?.ogTitle ?? null, d?.ogImage ?? null, d?.ogPrice ?? null, d?.ogBrand ?? null] as const;
 
 export type Enricher = (url: string, timeoutMs?: number) => Promise<OgData | null>;
 type Fetcher = typeof fetch;
@@ -13,15 +18,6 @@ const BROWSER_HEADERS = {
     'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
   Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
 };
-
-function isHttp(url: string) {
-  try {
-    const p = new URL(url).protocol;
-    return p === 'http:' || p === 'https:';
-  } catch {
-    return false;
-  }
-}
 
 /** Pull Product fields out of parsed JSON-LD (handles arrays and @graph). */
 export function productFromJsonLd(raw: unknown): Partial<OgData> {
@@ -54,7 +50,7 @@ export function productFromJsonLd(raw: unknown): Partial<OgData> {
   };
 }
 
-export async function scrape(url: string, timeoutMs: number, doFetch: Fetcher): Promise<OgData | null> {
+async function scrape(url: string, timeoutMs: number, doFetch: Fetcher): Promise<OgData | null> {
   let res: Response;
   try {
     res = await doFetch(url, { headers: BROWSER_HEADERS, signal: AbortSignal.timeout(timeoutMs), redirect: 'follow' });
@@ -114,7 +110,7 @@ export async function scrape(url: string, timeoutMs: number, doFetch: Fetcher): 
   return { ogTitle, ogImage, ogPrice, ogBrand };
 }
 
-export async function microlink(url: string, timeoutMs: number, doFetch: Fetcher): Promise<OgData | null> {
+async function microlink(url: string, timeoutMs: number, doFetch: Fetcher): Promise<OgData | null> {
   try {
     const res = await doFetch(`https://api.microlink.io?url=${encodeURIComponent(url)}`, {
       signal: AbortSignal.timeout(timeoutMs),
@@ -135,7 +131,7 @@ export async function microlink(url: string, timeoutMs: number, doFetch: Fetcher
 /** Never throws: returns null when nothing could be fetched. */
 export function createEnricher(doFetch: Fetcher = fetch): Enricher {
   return async (url, timeoutMs = 8000) => {
-    if (!isHttp(url)) return null;
+    if (!isHttpUrl(url)) return null;
     return (await scrape(url, timeoutMs, doFetch)) ?? (await microlink(url, timeoutMs, doFetch));
   };
 }

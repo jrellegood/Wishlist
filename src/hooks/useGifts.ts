@@ -33,20 +33,20 @@ export function useGifts() {
     );
   }, []);
 
-  const createGift = async (input: GiftInput, adminCode: string) => {
+  const createGift = useCallback(async (input: GiftInput, adminCode: string) => {
     const { gift } = await request<{ gift: Gift }>('/api/admin/gifts', { method: 'POST', body: input, adminCode });
     setGifts(prev => [...prev, gift]);
-  };
+  }, []);
 
-  const updateGift = async (id: string, input: GiftInput, adminCode: string) => {
+  const updateGift = useCallback(async (id: string, input: GiftInput, adminCode: string) => {
     const { gift } = await request<{ gift: Gift }>(`/api/admin/gifts/${id}`, { method: 'PUT', body: input, adminCode });
     setGifts(prev => prev.map(g => (g.id === id ? gift : g)));
-  };
+  }, []);
 
-  const deleteGift = async (id: string, adminCode: string) => {
+  const deleteGift = useCallback(async (id: string, adminCode: string) => {
     await request(`/api/admin/gifts/${id}`, { method: 'DELETE', adminCode });
     setGifts(prev => prev.filter(g => g.id !== id));
-  };
+  }, []);
 
   const filteredAndSortedGifts = useMemo(() => filterAndSortGifts(gifts, filters), [gifts, filters]);
 

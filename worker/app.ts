@@ -1,9 +1,9 @@
 import { Hono } from 'hono';
 import type { ZodType } from 'zod';
 import { checkCode, requireAdmin } from './auth';
-import { getGift, listGifts } from './db';
+import { giftStatements, gotGift, listGifts } from './db';
 import type { Env } from './env';
-import { createEnricher, type Enricher } from './enrich';
+import { createEnricher, ogBinds, type Enricher } from './enrich';
 import { giftInput, purchaseInput, type GiftInput } from './validation';
 
 export interface AppDeps {
@@ -31,8 +31,7 @@ async function linkInserts(db: D1Database, enrich: Enricher, giftId: string, lin
         `INSERT INTO gift_links (gift_id, url, store, og_title, og_image, og_price, og_brand, enriched_at)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)`,
       )
-      .bind(giftId, l.url, l.store, enriched[i]?.ogTitle ?? null, enriched[i]?.ogImage ?? null,
-        enriched[i]?.ogPrice ?? null, enriched[i]?.ogBrand ?? null, ts),
+      .bind(giftId, l.url, l.store, ...ogBinds(enriched[i] ?? null), ts),
   );
 }
 
@@ -51,9 +50,8 @@ export function createApp(deps: AppDeps = { enrich: createEnricher() }): App {
     if (!parsed.ok) return c.json({ error: 'giftId and purchaseCode are required' }, 400);
     const { giftId, purchaseCode } = parsed.data;
 
-    const auth = await checkCode(c, 'purchase', purchaseCode, c.env.PURCHASE_CODE);
-    if (auth === 'throttled') return c.json({ error: 'Too many attempts. Try again later.' }, 429);
-    if (auth === 'invalid') return c.json({ error: 'Invalid purchase code' }, 401);
+    const denied = await checkCode(c, 'purchase', purchaseCode, c.env.PURCHASE_CODE, 'Invalid purchase code');
+    if (denied) return denied;
 
     // Atomic: only flips if it is still unpurchased, so two guests can't both "win".
     const res = await c.env.DB
@@ -83,15 +81,16 @@ export function createApp(deps: AppDeps = { enrich: createEnricher() }): App {
     const db = c.env.DB;
     const links = await linkInserts(db, deps.enrich, id, g.links);
     // One transaction: the gift and all of its links, or nothing.
-    await db.batch([
+    const results = await db.batch([
       db
         .prepare(
           'INSERT INTO gifts (id, title, description, category, priority, price_range) VALUES (?1, ?2, ?3, ?4, ?5, ?6)',
         )
         .bind(id, g.title, g.description, g.category, g.priority, g.priceRange),
       ...links,
+      ...giftStatements(db, id), // read back inside the same transaction: one round trip
     ]);
-    return c.json({ gift: await getGift(db, id) }, 201);
+    return c.json({ gift: gotGift(results.slice(-2)) }, 201);
   });
 
   app.put('/api/admin/gifts/:id', async c => {
@@ -109,7 +108,7 @@ export function createApp(deps: AppDeps = { enrich: createEnricher() }): App {
     const newLinks = await linkInserts(db, deps.enrich, id, g.links.filter(l => l.id == null));
     const purchased = typeof g.purchased === 'boolean' ? (g.purchased ? 1 : 0) : null;
 
-    await db.batch([
+    const results = await db.batch([
       db
         .prepare(
           `UPDATE gifts SET title = ?2, description = ?3, category = ?4, priority = ?5, price_range = ?6,
@@ -122,8 +121,9 @@ export function createApp(deps: AppDeps = { enrich: createEnricher() }): App {
         .prepare('DELETE FROM gift_links WHERE gift_id = ?1 AND id NOT IN (SELECT value FROM json_each(?2))')
         .bind(id, JSON.stringify(keptIds)),
       ...newLinks,
+      ...giftStatements(db, id),
     ]);
-    return c.json({ gift: await getGift(db, id) });
+    return c.json({ gift: gotGift(results.slice(-2)) });
   });
 
   app.delete('/api/admin/gifts/:id', async c => {

@@ -4,5 +4,4 @@ export interface Env {
   ADMIN_CODE: string;
   /** Secret: lets guests mark gifts as purchased. */
   PURCHASE_CODE: string;
-  ASSETS?: Fetcher;
 }
