@@ -28,3 +28,7 @@ dist-ssr
 .dev.vars
 .env
 worker-configuration.d.ts
+
+# Data exports from the old deployment (personal data; never commit)
+gifts.json
+seed.sql
