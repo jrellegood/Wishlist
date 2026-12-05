@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Guidance for Claude Code (claude.ai/code) when working in this repository. See README.md for setup/deploy.
+Guidance for Claude Code (claude.ai/code) when working in this repository. See README.md for setup/deploy and docs/ARCHITECTURE.md for design rationale.
 
 ## Commands
 

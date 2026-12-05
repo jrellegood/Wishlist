@@ -45,6 +45,11 @@ npx wrangler d1 execute wishlist --remote --file seed.sql
 
 Ids, purchased state and enriched link metadata are preserved.
 
+## Docs
+
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — how it's built and why
+- [CLAUDE.md](CLAUDE.md) — rules for contributors/agents
+
 ## Schema changes
 
 Add a new numbered file in `migrations/` (never edit an applied one), then `npm run db:migrate:local` / `db:migrate:remote`.
