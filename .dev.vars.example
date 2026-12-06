@@ -1,0 +1,4 @@
+# Copy to .dev.vars for local development (gitignored). Production secrets are set with
+# `npx wrangler secret put ADMIN_CODE` / `PURCHASE_CODE`.
+ADMIN_CODE=dev-admin
+PURCHASE_CODE=dev-purchase

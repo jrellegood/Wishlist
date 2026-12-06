@@ -1,13 +1,8 @@
-import { defineConfig } from 'vite'
-import react from '@vitejs/plugin-react'
+import { defineConfig } from 'vite';
+import react from '@vitejs/plugin-react';
+import { cloudflare } from '@cloudflare/vite-plugin';
 
-// https://vite.dev/config/
+// `npm run dev` runs the React app AND the Worker + a local D1 database in one process.
 export default defineConfig({
-  plugins: [react()],
-  base: process.env.VITE_BASE_PATH ?? '/',
-  build: {
-    outDir: 'dist',
-    assetsDir: 'assets',
-    sourcemap: false,
-  },
-})
+  plugins: [react(), cloudflare()],
+});

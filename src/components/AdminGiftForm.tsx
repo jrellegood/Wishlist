@@ -1,8 +1,6 @@
 import { useState, FormEvent } from 'react';
 import type { Gift, GiftInput, GiftLinkInput, Category, Priority } from '../types';
-
-const CATEGORIES: Category[] = ['tech', 'home', 'games', 'clothing', 'books', 'fitness', 'other'];
-const PRIORITIES: Priority[] = ['high', 'medium', 'low'];
+import { CATEGORIES, PRIORITIES } from '../../shared/constants';
 
 interface AdminGiftFormProps {
   gift?: Gift;

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { Gift } from '../types';
+import { ApiError, request } from '../api';
 
 interface GiftCardProps {
   gift: Gift;
@@ -25,20 +26,20 @@ export function GiftCard({ gift, onMarkPurchased, isAdmin, onEdit, onDelete }: G
     setIsMarking(true);
     setPurchaseError(null);
     try {
-      const response = await fetch('/api/mark-purchased', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ giftId: gift.id, purchaseCode }),
-      });
-      if (response.ok) {
-        onMarkPurchased(gift.id);
-      } else {
-        const data = await response.json();
-        setPurchaseError(response.status === 401 ? 'Incorrect code. Try again.' : (data.error ?? 'Something went wrong.'));
+      await request('/api/mark-purchased', { method: 'POST', body: { giftId: gift.id, purchaseCode } });
+      onMarkPurchased(gift.id);
+    } catch (err) {
+      if (err instanceof ApiError) {
+        setPurchaseError(
+          err.status === 401 ? 'Incorrect code. Try again.'
+          : err.status === 409 ? 'Someone already marked this as purchased.'
+          : err.message,
+        );
+        if (err.status === 409) onMarkPurchased(gift.id);
         setPurchaseCode('');
+      } else {
+        setPurchaseError('Network error. Please try again.');
       }
-    } catch {
-      setPurchaseError('Network error. Please try again.');
     } finally {
       setIsMarking(false);
     }

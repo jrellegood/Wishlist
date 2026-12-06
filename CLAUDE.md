@@ -1,84 +1,54 @@
 # CLAUDE.md
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+Guidance for Claude Code (claude.ai/code) when working in this repository. See README.md for setup/deploy and docs/ARCHITECTURE.md for design rationale.
 
 ## Commands
 
 ```bash
-npm run dev          # Vite dev server (frontend only, no API)
-npm run build        # tsc + vite build (output → dist/)
-npm run lint         # ESLint
-
-# Run the API test suite against live Supabase (requires env vars)
-SUPABASE_URL=... SUPABASE_SERVICE_ROLE_KEY=... ADMIN_CODE=... PURCHASE_CODE=... node scripts/test-api.mjs
+npm run dev                # Vite + Worker + local D1 in one process (needs .dev.vars and db:migrate:local)
+npm run check              # lint + typecheck (tsc -b, all three projects) + tests  — run before finishing
+npm test                   # vitest: "worker" project (workerd + D1) and "web" project (Node)
+npm run build              # tsc -b && vite build → dist/client (site) + dist/wishlist (Worker)
+npm run db:migrate:local   # apply migrations/ to the local D1
 ```
-
-There is no local API server for development — use `vercel dev` if you need to test serverless functions locally, or deploy to Vercel and test against the live URL.
 
 ## Architecture
 
-**Stack:** React + Vite (static frontend) → Vercel serverless functions (`api/`) → Supabase (PostgreSQL).
+One Cloudflare Worker serves everything. `wrangler.jsonc` sets `assets.run_worker_first: ["/api/*"]`, so only API calls invoke the Worker; the React build is served from the asset store with SPA fallback.
 
 ```
-api/          Vercel serverless functions (one file = one route)
-lib/          Shared server-side utilities imported by api/ functions
-src/          React frontend (Vite, never runs on the server)
-scripts/      Dev tooling
+worker/    Hono app (Worker runtime — NOT Node). index.ts = fetch + scheduled entrypoints
+  app.ts        routes; createApp({ enrich }) takes the enricher as a dependency so tests can fake it
+  auth.ts       constant-time code check, per-IP failure throttling (auth_failures table), requireAdmin
+  validation.ts zod schemas (the only place request bodies are interpreted)
+  db.ts         row types, snake_case → camelCase shaping, list/get queries
+  enrich.ts     OG/JSON-LD scraping via HTMLRewriter, Microlink fallback. Never throws.
+  cron.ts       daily: re-enrich stale links (≤20/run), prune throttle rows
+shared/    constants imported by both worker and src (categories, priorities)
+src/       React frontend; src/api.ts is the only place that calls fetch
+migrations/  D1 SQL migrations (numbered, append-only)
+test/      Worker tests (vitest + @cloudflare/vitest-plugin); src/**/*.test.ts for frontend logic
 ```
 
-### Critical deployment constraint
+TypeScript is split into three projects (`tsconfig.app.json`, `tsconfig.worker.json`, `tsconfig.node.json`) because the DOM and Workers type libs conflict. `tsc -b` checks all of them.
 
-`package.json` has `"type": "module"`, so Node.js uses its ESM loader for all `.js` files at runtime. ESM requires **explicit `.js` extensions** on relative imports — the resolver will not append them. All imports from `api/` into `lib/` must use `.js`:
+### API
 
-```ts
-import { supabase } from '../lib/db.js';      // ✓
-import { supabase } from '../lib/db';          // ✗ — ERR_MODULE_NOT_FOUND at runtime
-```
+| Route | Auth | Purpose |
+|---|---|---|
+| `GET /api/gifts` | none | Public list (gifts + links) |
+| `POST /api/mark-purchased` | `PURCHASE_CODE` in body | Atomic `UPDATE … WHERE purchased = 0`; 409 if already bought |
+| `POST /api/admin/verify` | `ADMIN_CODE` Bearer | Validate admin code |
+| `POST /api/admin/gifts` | admin | Create gift + enrich links (one D1 batch/transaction) |
+| `PUT/DELETE /api/admin/gifts/:id` | admin | Update (diffs links by id) / delete (links cascade) |
+| `DELETE /api/admin/gift-links/:id` | admin | Delete one link |
 
-Do not put shared utilities back into `api/` with an underscore prefix (`api/_db.ts`). Vercel excludes underscore-prefixed files from function bundles entirely — they won't be present at `/var/task/api/_db` at runtime.
+There is deliberately **no HTTP endpoint for enrichment** — the cron `scheduled()` handler does it, so there's nothing to authenticate or abuse.
 
-### Shared server utilities (`lib/`)
+### Rules of thumb
 
-| File | Purpose |
-|------|---------|
-| `lib/db.ts` | Supabase client (service role key), `DbGift`/`DbLink` types, `shapeGift()` mapper |
-| `lib/adminAuth.ts` | `verifyAdminCode(req)` — timing-safe `Bearer` token check against `ADMIN_CODE` env var |
-| `lib/enrichUtils.ts` | `enrichLink(url)` — scrapes OG tags + JSON-LD, falls back to Microlink API |
-
-### API routes
-
-| Route | Method | Auth | Purpose |
-|-------|--------|------|---------|
-| `/api/gifts` | GET | none | Public gift list |
-| `/api/mark-purchased` | POST | `PURCHASE_CODE` in body | Mark a gift purchased |
-| `/api/admin/verify` | POST | `ADMIN_CODE` Bearer | Validate admin code |
-| `/api/admin/gifts` | POST | `ADMIN_CODE` Bearer | Create gift + enrich links |
-| `/api/admin/gifts/[id]` | PUT / DELETE | `ADMIN_CODE` Bearer | Update / delete gift |
-| `/api/admin/gift-links/[id]` | DELETE | `ADMIN_CODE` Bearer | Delete a single link |
-| `/api/enrich` | POST | `CRON_SECRET` Bearer | Re-enrich stale links (weekly cron) |
-
-Two separate secrets: `PURCHASE_CODE` lets guests mark items as purchased; `ADMIN_CODE` allows full CRUD. Neither is exposed to the browser.
-
-### Database (Supabase)
-
-Two tables: `gifts` and `gift_links` (FK `gift_id → gifts.id`, cascade delete). Snake_case columns map to camelCase via `shapeGift()` in `lib/db.ts`. `gift_links` stores OG enrichment data (`og_title`, `og_image`, `og_price`, `og_brand`, `enriched_at`). When updating a gift's links, the API diffs by `id`: existing links without an `id` are inserted, links whose `id` is no longer present are deleted.
-
-### Frontend data flow
-
-`useGifts` (fetches, filters, sorts, exposes CRUD) and `useAdmin` (verifies code against `/api/admin/verify`, persists to `localStorage`) are the two hooks that drive everything. `GiftList` composes them; `GiftCard` is purely presentational. Admin modals (`AdminModal`, `AdminGiftForm`) are rendered via React portal to `document.body`.
-
-### tsconfig scope
-
-`tsconfig.json` only covers `src/` (`"include": ["src"]`). The `api/` and `lib/` files are **not type-checked** by the project tsconfig — they're compiled by Vercel's esbuild at deploy time. Run `npx tsc --noEmit` to check `src/` only.
-
-## Environment variables
-
-All secrets live in Vercel environment settings (never in the frontend bundle):
-
-| Variable | Used by |
-|----------|---------|
-| `SUPABASE_URL` | `lib/db.ts` |
-| `SUPABASE_SERVICE_ROLE_KEY` | `lib/db.ts` (full DB access — not the anon/publishable key) |
-| `PURCHASE_CODE` | `api/mark-purchased.ts` |
-| `ADMIN_CODE` | `lib/adminAuth.ts` via all `api/admin/*` routes |
-| `CRON_SECRET` | `api/enrich.ts` |
+- Secrets (`ADMIN_CODE`, `PURCHASE_CODE`) live in Cloudflare secrets / `.dev.vars`; never in the frontend bundle or git. Code checks fail closed when a secret is unset.
+- Validate with zod in `worker/validation.ts`; DB `CHECK` constraints are the backstop.
+- Multi-statement writes go through `db.batch([...])` (atomic).
+- New behaviour needs a test in `test/`. Use `client()` from `test/helpers.ts` with a fake enricher; never hit the real network in tests.
+- D1 stores booleans as 0/1 and timestamps as ISO strings; `shapeGift` converts.
