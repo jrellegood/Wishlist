@@ -14,7 +14,7 @@
       "binding": "DB",
       "database_name": "wishlist",
       // Replace with the id printed by `npx wrangler d1 create wishlist`
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "eb01a507-fd68-4969-ae62-e04250d1967b",
       "migrations_dir": "migrations"
     }
   ],
